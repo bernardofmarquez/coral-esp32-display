@@ -11,6 +11,7 @@ constexpr int YELLOW_TOP = 48, YELLOW_HEIGHT = 16;
 
 struct TextPage {
   char lines[8][22] = {};
+  char separator[8] = {};  // Between rendered rows: space, explicit newline, or a split word (0).
   uint8_t count = 0;
   size_t next = 0;
 };
@@ -31,6 +32,7 @@ inline TextPage layoutPage(const char *value, size_t start, int scale, int heigh
     }
     size_t visible = end - pos;
     while (visible && value[pos + visible - 1] == ' ') --visible;
+    page.separator[page.count] = value[end] == '\n' ? '\n' : (value[pos + visible] == ' ' ? ' ' : 0);
     memcpy(page.lines[page.count++], value + pos, visible);
     pos = end;
     if (pos < length && value[pos] == '\n') ++pos;

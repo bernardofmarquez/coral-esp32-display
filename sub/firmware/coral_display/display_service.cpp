@@ -91,13 +91,21 @@ void regionFields(JsonDocument &doc) {
   for (uint8_t i = 0; i < yellowCount; ++i) y.add(yellow[i]);
 }
 
-size_t drawText(const String &value, size_t start, int top, int height) {
+size_t drawText(const String &value, size_t start, int top, int height, String *visible = nullptr) {
   int scale = textScale(value.c_str(), height);
   TextPage page = layoutPage(value.c_str(), start, scale, height);
-  oled.setTextSize(scale);
+  if (displayReady) oled.setTextSize(scale);
   for (int row = 0; row < page.count; ++row) {
-    oled.setCursor(centeredX(page.lines[row], scale), centeredY(row, page.count, scale, height, top));
-    oled.print(page.lines[row]);
+    if (displayReady) {
+      oled.setCursor(centeredX(page.lines[row], scale), centeredY(row, page.count, scale, height, top));
+      oled.print(page.lines[row]);
+    }
+    if (visible) {
+      *visible += page.lines[row];
+      if (row + 1 < page.count && page.separator[row]) {
+        *visible += page.separator[row] == '\n' ? " / " : " ";
+      }
+    }
   }
   return page.next;
 }
@@ -132,63 +140,54 @@ bool rtcInfo(char *date, char *clock, float &temperature) {
   return true;
 }
 
-// Hands what the OLED shows to the LoRa link: one line per message, region first.
-// Only copies text under the link's mutex; the radio task does the slow sending.
-void forwardScreen() {
-  String lines;
-  auto add = [&lines](const char *label, String value) {
-    value.replace("\n", " / ");
-    lines += label; lines += value; lines += '\n';
-  };
-  if (hasNotice()) {
-    if (noticeBlue.length()) add("azul: ", noticeBlue);
-    if (noticeYellow.length()) add("amarelo: ", noticeYellow);
-  } else if (mode == "regions") {
-    const bool showConfidence = birdMode && birdConfidence.length();
-    for (uint8_t i = 0; i < blueCount; ++i) {
-      if (!blue[i].length()) continue;
-      add("azul: ", showConfidence && i == 0 ? blue[i] + " " + birdConfidence : blue[i]);
-    }
-    for (uint8_t i = 0; i < yellowCount; ++i) if (yellow[i].length()) add("amarelo: ", yellow[i]);
-  } else if (mode == "text" && text.length()) {
-    add("texto: ", text);
-  } else if (mode == "clock") {
-    lines = "(relogio na tela)";
-  }
-  LoraLink::setScreen(lines.c_str());
-}
-
 void draw() {
-  forwardScreen();
   I2cGuard guard;
   lastDraw = millis();
-  if (!displayReady) return;
-  oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-  oled.setTextWrap(false);
-  oled.setTextSize(1);
-  oled.setCursor(0, 0);
+  if (displayReady) {
+    oled.clearDisplay();
+    oled.setTextColor(SSD1306_WHITE);
+    oled.setTextWrap(false);
+    oled.setTextSize(1);
+    oled.setCursor(0, 0);
+  }
+  String upper, lower, lines;
+  const char *upperLabel = "azul: ";
   if (hasNotice()) {
-    drawText(noticeBlue,0,BLUE_TOP,BLUE_HEIGHT);
-    drawText(noticeYellow,0,YELLOW_TOP,YELLOW_HEIGHT);
+    drawText(noticeBlue, 0, BLUE_TOP, BLUE_HEIGHT, &upper);
+    drawText(noticeYellow, 0, YELLOW_TOP, YELLOW_HEIGHT, &lower);
   } else if (mode == "clock") {
-    char date[16], clock[12]; float temperature;
-    if (rtcInfo(date, clock, temperature)) {
-      drawText(String(date) + "\n" + clock, 0, BLUE_TOP, BLUE_HEIGHT);
-      drawText(String(temperature, 1) + " C", 0, YELLOW_TOP, YELLOW_HEIGHT);
-    } else {
-      drawText("RTC indisponivel", 0, BLUE_TOP, BLUE_HEIGHT);
+    lines = "(relogio na tela)";
+    if (displayReady) {
+      char date[16], clock[12]; float temperature;
+      if (rtcInfo(date, clock, temperature)) {
+        drawText(String(date) + "\n" + clock, 0, BLUE_TOP, BLUE_HEIGHT);
+        drawText(String(temperature, 1) + " C", 0, YELLOW_TOP, YELLOW_HEIGHT);
+      } else {
+        drawText("RTC indisponivel", 0, BLUE_TOP, BLUE_HEIGHT);
+      }
     }
   } else if (mode == "text") {
-    nextPage = drawText(text, pageStart, BLUE_TOP, BLUE_HEIGHT);
+    upperLabel = "texto: ";
+    nextPage = drawText(text, pageStart, BLUE_TOP, BLUE_HEIGHT, &upper);
   } else if (mode == "regions") {
     const bool showConfidence = birdMode && birdConfidence.length();
     blueCursor.next = drawText(blue[blueCursor.index], blueCursor.start, BLUE_TOP,
-                               showConfidence ? BIRD_NAME_HEIGHT : BLUE_HEIGHT);
-    if (showConfidence) drawText(birdConfidence, 0, BIRD_CONFIDENCE_TOP, BIRD_CONFIDENCE_HEIGHT);
-    yellowCursor.next = drawText(yellow[yellowCursor.index], yellowCursor.start, YELLOW_TOP, YELLOW_HEIGHT);
+                               showConfidence ? BIRD_NAME_HEIGHT : BLUE_HEIGHT, &upper);
+    if (showConfidence) {
+      drawText(birdConfidence, 0, BIRD_CONFIDENCE_TOP, BIRD_CONFIDENCE_HEIGHT);
+      if (upper.length()) upper += ' ';
+      upper += birdConfidence;
+    }
+    yellowCursor.next = drawText(yellow[yellowCursor.index], yellowCursor.start,
+                                 YELLOW_TOP, YELLOW_HEIGHT, &lower);
   }
-  oled.display();
+  if (displayReady) oled.display();
+  if (upper.length()) { lines += upperLabel; lines += upper; }
+  if (lower.length()) {
+    if (lines.length()) lines += '\n';
+    lines += "amarelo: "; lines += lower;
+  }
+  LoraLink::setScreen(lines.c_str());
 }
 
 void emitEvent(JsonDocument &event) {

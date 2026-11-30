@@ -24,8 +24,9 @@ RMS da ESP; outra tarefa grava no microSD. Apenas a tarefa de display acessa o O
   segundo. A comparação usa a média temporal de RMS² dos blocos que sobrepõem
   a janela classificada (seguida da raiz quadrada). Empate, sinal fraco, canal inválido
   ou histórico incompleto: `Indef.`.
-- CH0=Norte, CH1=Leste, CH2=Sul, CH3=Oeste é **uma atribuição provisória**. Não é bússola
-  e não há orientação geográfica automática. Ajuste conforme a montagem.
+- Na montagem atual, a parte de baixo é a referência de **Norte** (CH1).
+  À esquerda fica **Leste** (CH0), em cima **Sul** (CH2) e à direita **Oeste** (CH3).
+  Os nomes são relativos à montagem; os vetores de RMS continuam na ordem CH0–CH3.
 - Janela de 512 leituras por canal, alvo de intervalo de 250 µs, com pausas para
   outras tarefas. `window_us` informa a duração real; não é captura simultânea ou
   localização por tempo de chegada. O isolamento acústico e ganhos iguais são essenciais.

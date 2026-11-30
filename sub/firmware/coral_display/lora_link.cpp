@@ -19,60 +19,70 @@ constexpr int MAX_CHUNKS = 12;    // about 3 s on air at 2.4 kbps per screen
 HardwareSerial radio(2);
 SemaphoreHandle_t lock = nullptr;
 char screen[SCREEN_MAX] = "(iniciando)";
-uint32_t version = 1, sentVersion = 0, sequence = 0;
+uint32_t version = 1, sequence = 0;
 
-bool waitAux(uint32_t timeoutMs) {
-  uint32_t start = millis();
-  while (digitalRead(PIN_E32_AUX) == LOW) {
-    if (millis() - start >= timeoutMs) return false;
-    vTaskDelay(pdMS_TO_TICKS(2));
-  }
+uint32_t currentVersion() {
+  xSemaphoreTake(lock, portMAX_DELAY);
+  uint32_t current = version;
+  xSemaphoreGive(lock);
+  return current;
+}
+
+bool sendLine(const char *text, size_t length) {
+  char packet[64];
+  int head = snprintf(packet, sizeof(packet), "#%lu ", (unsigned long)(sequence + 1));
+  memcpy(packet + head, text, length);
+  packet[head + length] = '\n';
+  size_t bytes = head + length + 1;
+  if (radio.write(reinterpret_cast<const uint8_t *>(packet), bytes) != bytes) return false;
+  ++sequence;
+  radio.flush();
+  vTaskDelay(pdMS_TO_TICKS(20));  // a pause on the UART closes the packet
   return true;
 }
 
-void sendLine(const char *text, size_t length) {
-  char packet[64];
-  int head = snprintf(packet, sizeof(packet), "#%lu ", (unsigned long)++sequence);
-  memcpy(packet + head, text, length);
-  packet[head + length] = '\n';
-  waitAux(1500);  // the module buffer is drained into the radio
-  radio.write(reinterpret_cast<const uint8_t *>(packet), head + length + 1);
-  radio.flush();
-  vTaskDelay(pdMS_TO_TICKS(20));  // a pause on the UART closes the packet
-}
-
-void sendScreen() {
+bool sendScreen(uint32_t &lastStart, uint32_t &sentVersion) {
   static char copy[SCREEN_MAX];
   xSemaphoreTake(lock, portMAX_DELAY);
   memcpy(copy, screen, SCREEN_MAX);
-  sentVersion = version;
+  uint32_t sending = version;
   xSemaphoreGive(lock);
+
   int chunks = 0;
   for (const char *line = copy; *line && chunks < MAX_CHUNKS;) {
     const char *end = strchr(line, '\n');
     size_t length = end ? size_t(end - line) : strlen(line);
-    for (size_t offset = 0; offset < length && chunks < MAX_CHUNKS; offset += CHUNK, ++chunks)
-      sendLine(line + offset, min(CHUNK, length - offset));
+    for (size_t offset = 0; offset < length && chunks < MAX_CHUNKS; offset += CHUNK, ++chunks) {
+      // Keep this fragment pending while the E32 is busy, including its startup self-test.
+      while (digitalRead(PIN_E32_AUX) == LOW) vTaskDelay(pdMS_TO_TICKS(10));
+      if (currentVersion() != sending) return false;
+      if (chunks == 0) lastStart = millis();
+      if (!sendLine(line + offset, min(CHUNK, length - offset))) return false;
+    }
     line += length + (end ? 1 : 0);
   }
+  sentVersion = sending;
+  return true;
 }
 
 void run(void *) {
-  waitAux(2000);  // power-on self check of the module
-  uint32_t lastSend = 0;
-  bool first = true;
+  uint32_t sentVersion = 0;
+  uint32_t lastStart = millis() - MIN_GAP_MS;
+  uint32_t lastComplete = millis();
   for (;;) {
     while (radio.available()) radio.read();  // this link only transmits
-    xSemaphoreTake(lock, portMAX_DELAY);
-    bool changed = version != sentVersion;
-    xSemaphoreGive(lock);
-    uint32_t idle = millis() - lastSend;
-    if (first || (changed && idle >= MIN_GAP_MS) || idle >= REPEAT_MS) {
-      first = false;
-      sendScreen();
-      lastSend = millis();
+    uint32_t now = millis();
+    bool changed = currentVersion() != sentVersion;
+    uint32_t elapsed = changed ? now - lastStart : now - lastComplete;
+    uint32_t interval = changed ? MIN_GAP_MS : REPEAT_MS;
+    if (elapsed >= interval) {
+      if (sendScreen(lastStart, sentVersion)) lastComplete = millis();
+      else vTaskDelay(1);
+    } else {
+      // Wake for the start deadline even when it falls between two polls.
+      uint32_t waitMs = min(uint32_t(10), interval - elapsed);
+      vTaskDelay(max(TickType_t(1), pdMS_TO_TICKS(waitMs)));
     }
-    vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
 }  // namespace

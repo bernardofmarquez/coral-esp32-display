@@ -11,10 +11,14 @@ int main() {
   assert(textScale("Pronta", YELLOW_HEIGHT) == 2);
   assert(centeredY(0, 1, 2, YELLOW_HEIGHT, YELLOW_TOP) == 48);
   auto multi = layoutPage("linha\noutra", 0, 3);
-  assert(multi.count == 2);
+  assert(multi.count == 2 && multi.separator[0] == '\n');
   assert(centeredY(0, 2, 3) == 0 && centeredY(1, 2, 3) == 24);
   auto words = layoutPage("Ola mundo", 0, 3);
   assert(!strcmp(words.lines[0], "Ola") && !strcmp(words.lines[1], "mundo"));
+  assert(words.separator[0] == ' ');
+  // The radio must not insert a space into a word wrapped across OLED rows.
+  auto splitWord = layoutPage("123456789", 0, 3);
+  assert(splitWord.count == 2 && splitWord.separator[0] == 0);
   for (int height : {BLUE_HEIGHT, YELLOW_HEIGHT, BIRD_NAME_HEIGHT}) {
   int top = height == YELLOW_HEIGHT ? YELLOW_TOP : BLUE_TOP;
   for (auto message : {std::string(1024, 'a'), std::string(1024, '\n'),
