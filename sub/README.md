@@ -110,9 +110,12 @@ eventos; se o rádio não iniciar, o display continua funcionando. O código est
 #58 amarelo: Oeste
 ```
 
-- Tela nova sai em até 1 s; a atual se repete a cada 5 s. Outros casos: `texto: ...`,
-  `(relogio na tela)` e `(tela vazia)`. Linhas longas são cortadas em pedaços de 45
-  caracteres, no máximo 12 por tela.
+- O rádio acompanha a página visível do texto e de cada região. Quando o OLED muda
+  durante um envio, o rádio termina o fragmento em curso e passa para a página mais
+  recente. O intervalo de 1 s conta desde o início do envio anterior. Enquanto AUX
+  está baixo, o ESP32 aguarda. Uma página estável é repetida 5 s após o fim do envio.
+- Texto simples usa `texto: ...`, o relógio usa `(relogio na tela)` e a tela limpa usa
+  `(tela vazia)`. Linhas longas são divididas em pedaços de 45 caracteres, até 12 por tela.
 - GPIO2 é pino de boot. Se a gravação pela USB falhar com "Failed to connect", segure
   o botão BOOT ou desconecte o E32 durante a gravação.
 

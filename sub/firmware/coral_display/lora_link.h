@@ -8,7 +8,7 @@ namespace LoraLink {
 // not start; the display keeps working without it.
 bool begin();
 
-// Thread-safe. The screen as newline-separated ASCII lines. A new screen goes out within
-// a second (latest state wins) and the current one is repeated every 5 s.
+// Thread-safe. Submit the visible page as newline-separated ASCII lines. The task
+// sends the latest page when AUX is ready, spacing screen starts by at least 1 s.
 void setScreen(const char *lines);
 }
